@@ -18,6 +18,8 @@
 
 This plugin offers you a motion sensor that can be triggered via an HTTP request. This can be used in conjunction with an ESP8266 for instance or an Arduino with an ethernet shield. See the [ESP8266 example](esp8266/sensor.ino) in this repository.
 
+**Node.js:** Supported release lines are 22.12+, 24, and 26.
+
 ## What's New in v4.1.0
 
 - **Optional inbound authentication**: Per-sensor HTTP protection with Bearer token, Basic auth, or custom header
