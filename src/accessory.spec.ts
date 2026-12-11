@@ -134,10 +134,6 @@ describe('describeRequest', () => {
         expect(describeRequest(request('/motion?token=secret'))).toBe('10.0.0.1 GET /motion');
     });
 
-    it('includes the full URL when requested', () => {
-        expect(describeRequest(request('/motion?token=secret'), true)).toBe('10.0.0.1 GET /motion?token=secret');
-    });
-
     it('falls back to the raw target when URL parsing fails', () => {
         expect(describeRequest(request('http://x:99999/motion'))).toBe('10.0.0.1 GET http://x:99999/motion');
     });
@@ -501,5 +497,18 @@ describe('HttpMotionSensorAccessory HTTP ingress hardening', () => {
 
         expect(response.writeHead).toHaveBeenCalledWith(200, { 'Content-Type': 'text/plain' });
         expect(motionUpdateValue).toHaveBeenCalledWith(true);
+    });
+
+    it('keeps the query string out of the motion-detected log', async () => {
+        const { accessory, port, log } = await withAccessory({});
+
+        handleRequest(accessory, {
+            method: 'GET',
+            url: '/motion?token=secret',
+            remoteAddress: `188.64.2.${port % 250}`,
+        });
+
+        expect(log.debug).toHaveBeenCalledWith(expect.stringContaining('Motion detected via HTTP request'));
+        expect(log.debug).not.toHaveBeenCalledWith(expect.stringContaining('token=secret'));
     });
 });

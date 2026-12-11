@@ -46,10 +46,9 @@ export function matchesTriggerPath(triggerPath: string | undefined, url: string 
     return !triggerPath || parsePathname(url) === triggerPath;
 }
 
-/** Query strings are omitted by default because senders may embed tokens in them. */
-export function describeRequest(request: IncomingMessage, includeQuery = false): string {
-    const rawTarget = request.url ?? '/';
-    const target = includeQuery ? rawTarget : (parsePathname(request.url) ?? rawTarget);
+/** Query strings are omitted because senders may embed tokens in them. */
+export function describeRequest(request: IncomingMessage): string {
+    const target = parsePathname(request.url) ?? request.url ?? '/';
     return `${request.socket.remoteAddress ?? 'unknown'} ${request.method ?? 'GET'} ${target}`;
 }
 
@@ -210,7 +209,7 @@ export class HttpMotionSensorAccessory {
             .updateValue(this.motionDetected);
 
         if (detected) {
-            const requestDescriptor = request ? ` from ${describeRequest(request, true)}` : '';
+            const requestDescriptor = request ? ` from ${describeRequest(request)}` : '';
             this.log.debug(`Motion detected via HTTP request${requestDescriptor}`);
         }
     }
