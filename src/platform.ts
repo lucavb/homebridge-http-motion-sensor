@@ -40,9 +40,8 @@ export class HttpMotionSensorPlatform implements DynamicPlatformPlugin {
         });
     }
 
-    configureAccessory(accessory: PlatformAccessory): void {
-        const platformAccessory = accessory as PlatformAccessory<SensorAccessoryContext>;
-        this.cachedAccessories.set(accessory.UUID, platformAccessory);
+    configureAccessory(accessory: PlatformAccessory<SensorAccessoryContext>): void {
+        this.cachedAccessories.set(accessory.UUID, accessory);
         this.log.debug(`Loaded cached accessory: ${accessory.displayName} (${accessory.UUID})`);
 
         const sensorConfig = this.findSensorConfigByUuid(accessory.UUID);
@@ -53,7 +52,7 @@ export class HttpMotionSensorPlatform implements DynamicPlatformPlugin {
             return;
         }
 
-        void this.attachHandler(sensorConfig, platformAccessory, { source: 'cache' });
+        void this.attachHandler(sensorConfig, accessory, { source: 'cache' });
     }
 
     private findSensorConfigByUuid(uuid: string): HomebridgeHttpMotionSensorConfig | undefined {
@@ -120,15 +119,12 @@ export class HttpMotionSensorPlatform implements DynamicPlatformPlugin {
 
             if (!platformAccessory) {
                 const PlatformAccessoryClass = this.api.platformAccessory;
-                platformAccessory = new PlatformAccessoryClass(
-                    sensorConfig.name,
-                    uuid,
-                ) as PlatformAccessory<SensorAccessoryContext>;
+                platformAccessory = new PlatformAccessoryClass<SensorAccessoryContext>(sensorConfig.name, uuid);
                 this.cachedAccessories.set(uuid, platformAccessory);
             }
 
-            if (this.handlers.has(uuid)) {
-                const handler = this.handlers.get(uuid)!;
+            const handler = this.handlers.get(uuid);
+            if (handler) {
                 if (handler.hasSameRuntimeConfig(sensorConfig)) {
                     handler.updateMetadata(sensorConfig);
                     this.updateAccessoryDisplayName(platformAccessory, sensorConfig.name);

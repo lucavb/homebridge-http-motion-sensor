@@ -20,8 +20,19 @@ export default tseslint.config(
             },
         },
         rules: {
+            '@typescript-eslint/consistent-type-assertions': ['error', { assertionStyle: 'never' }],
+            '@typescript-eslint/consistent-type-imports': ['error', { fixStyle: 'inline-type-imports' }],
             '@typescript-eslint/explicit-function-return-type': 'warn',
-            '@typescript-eslint/no-explicit-any': 'warn',
+            '@typescript-eslint/no-explicit-any': 'error',
+            '@typescript-eslint/no-non-null-assertion': 'error',
+            '@typescript-eslint/switch-exhaustiveness-check': [
+                'error',
+                { considerDefaultExhaustiveForUnions: false, requireDefaultForNonUnion: true },
+            ],
+            'no-restricted-syntax': [
+                'error',
+                { selector: 'TSEnumDeclaration', message: 'Use a string-literal union or an `as const` object.' },
+            ],
             '@typescript-eslint/no-unused-vars': [
                 'error',
                 {
@@ -70,6 +81,7 @@ export default tseslint.config(
         },
         rules: {
             ...vitest.configs.recommended.rules,
+            '@typescript-eslint/consistent-type-assertions': 'off',
             '@typescript-eslint/no-explicit-any': 'off',
         },
     },

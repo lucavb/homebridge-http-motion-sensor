@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as Http from 'http';
 import { type API, type Logging, type PlatformAccessory } from 'homebridge';
 
 import {
@@ -15,7 +16,7 @@ import type { SensorAccessoryContext } from './config.ts';
 // asserted without opening real outbound connections. Everything else (the
 // real listening server in these tests) comes from the original module.
 vi.mock('http', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('http')>();
+    const actual = await importOriginal<typeof Http>();
     return {
         ...actual,
         get: vi.fn(() => ({ on: vi.fn() })) as unknown as typeof actual.get,
@@ -212,7 +213,7 @@ describe('HttpMotionSensorAccessory HTTP ingress hardening', () => {
         };
 
         const platformAccessory = {
-            context: {} as SensorAccessoryContext,
+            context: {},
             getService: vi.fn(() => service),
             addService: vi.fn(),
         } as unknown as PlatformAccessory<SensorAccessoryContext>;
@@ -253,7 +254,9 @@ describe('HttpMotionSensorAccessory HTTP ingress hardening', () => {
     async function waitForServerReady(accessory: HttpMotionSensorAccessory, log: Logging): Promise<void> {
         await vi.waitFor(
             () => {
-                if ((accessory as unknown as { serverStartedAt?: number }).serverStartedAt !== undefined) {
+                if (
+                    (accessory as unknown as { monotonicListenStartMs?: number }).monotonicListenStartMs !== undefined
+                ) {
                     return;
                 }
 
@@ -380,7 +383,7 @@ describe('HttpMotionSensorAccessory HTTP ingress hardening', () => {
     it('triggers motion normally once the grace window has elapsed', async () => {
         const { accessory, port, motionUpdateValue } = await withAccessory({ startup_grace_seconds: 30 });
 
-        const startedAt = (accessory as unknown as { serverStartedAt?: number }).serverStartedAt;
+        const startedAt = (accessory as unknown as { monotonicListenStartMs?: number }).monotonicListenStartMs;
         expect(startedAt).toBeDefined();
 
         const nowSpy = vi.spyOn(performance, 'now').mockReturnValue((startedAt ?? 0) + 31_000);

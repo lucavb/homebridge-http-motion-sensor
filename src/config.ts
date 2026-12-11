@@ -90,7 +90,7 @@ export type HomebridgeHttpMotionSensorConfig = z.infer<typeof sensorConfigSchema
 export type HttpMotionSensorPlatformConfig = z.infer<typeof platformConfigSchema>;
 
 export interface SensorAccessoryContext {
-    sensor: HomebridgeHttpMotionSensorConfig;
+    sensor?: HomebridgeHttpMotionSensorConfig;
 }
 
 export function buildSensorUuid(api: API, sensor: HomebridgeHttpMotionSensorConfig): string {

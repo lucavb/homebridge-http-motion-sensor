@@ -32,40 +32,23 @@ export function isWithinStartupGrace(startTimeMs: number | undefined, graceMs: n
     return graceMs > 0 && startTimeMs !== undefined && nowMs - startTimeMs < graceMs;
 }
 
+function parsePathname(requestTarget: string | undefined): string | undefined {
+    try {
+        return new URL(requestTarget ?? '/', 'http://localhost').pathname;
+    } catch {
+        // Node's HTTP parser accepts some targets URL rejects (e.g. out-of-range ports).
+        return undefined;
+    }
+}
+
 export function matchesTriggerPath(triggerPath: string | undefined, url: string | undefined): boolean {
-    if (!triggerPath) {
-        return true;
-    }
-
-    let pathname: string;
-    try {
-        pathname = new URL(url ?? '/', 'http://localhost').pathname;
-    } catch {
-        // Malformed request targets (e.g. absolute-form URLs with out-of-range
-        // ports that Node's HTTP parser accepts but the URL parser rejects)
-        // must not throw out of the request listener; treat them as non-matches.
-        return false;
-    }
-
-    return pathname === triggerPath;
+    return !triggerPath || parsePathname(url) === triggerPath;
 }
 
-function requestPathname(request: IncomingMessage): string {
-    try {
-        return new URL(request.url ?? '/', 'http://localhost').pathname;
-    } catch {
-        // Malformed request targets can pass Node's HTTP parser but fail URL
-        // parsing; fall back to the raw target so logs still identify the request.
-        return request.url ?? '/';
-    }
-}
-
-/**
- * Shared log descriptor for per-request log lines. Query strings are excluded by
- * default so sender tokens embedded in URLs never reach persisted logs.
- */
+/** Query strings are omitted by default because senders may embed tokens in them. */
 export function describeRequest(request: IncomingMessage, includeQuery = false): string {
-    const target = includeQuery ? (request.url ?? '/') : requestPathname(request);
+    const rawTarget = request.url ?? '/';
+    const target = includeQuery ? rawTarget : (parsePathname(request.url) ?? rawTarget);
     return `${request.socket.remoteAddress ?? 'unknown'} ${request.method ?? 'GET'} ${target}`;
 }
 
@@ -77,9 +60,8 @@ export class HttpMotionSensorAccessory {
     private server?: Server;
     private config: HomebridgeHttpMotionSensorConfig;
     private readonly bindIP: string;
-    // Monotonic ms (performance.now()) at listener start. A monotonic clock keeps the
-    // grace window stable across wall-clock steps (e.g. NTP sync after a power-loss boot).
-    private serverStartedAt: number | undefined;
+    // Wall-clock time can jump (e.g. NTP sync after a power-loss boot); the grace window must not.
+    private monotonicListenStartMs: number | undefined;
 
     constructor(
         private readonly log: Logging,
@@ -140,7 +122,7 @@ export class HttpMotionSensorAccessory {
         });
 
         this.server.listen(this.config.port, this.bindIP, () => {
-            this.serverStartedAt = performance.now();
+            this.monotonicListenStartMs = performance.now();
             this.log.info(
                 `HTTP Motion Sensor '${this.config.name}' is listening on http://${this.bindIP}:${this.config.port}`,
             );
@@ -167,7 +149,7 @@ export class HttpMotionSensorAccessory {
             return;
         }
 
-        if (isWithinStartupGrace(this.serverStartedAt, getStartupGraceMs(this.config), performance.now())) {
+        if (isWithinStartupGrace(this.monotonicListenStartMs, getStartupGraceMs(this.config), performance.now())) {
             this.log.warn(
                 `Ignored request during startup grace period for '${this.config.name}' from ${describeRequest(request)}`,
             );
