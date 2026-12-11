@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IncomingMessage } from 'http';
 
-import { getAuthStatusMessage, isAuthEnabled, validateInboundAuth } from './auth.ts';
+import { getAuthStatusMessage, validateInboundAuth } from './auth.ts';
 import type { SensorAuthConfig } from './config.ts';
 
 function createRequest(headers: Record<string, string>): IncomingMessage {
@@ -13,16 +13,6 @@ function createRequest(headers: Record<string, string>): IncomingMessage {
 
     return { headers: normalizedHeaders } as IncomingMessage;
 }
-
-describe('isAuthEnabled', () => {
-    it('returns false when auth is undefined', () => {
-        expect(isAuthEnabled(undefined)).toBe(false);
-    });
-
-    it('returns true when auth is configured', () => {
-        expect(isAuthEnabled({ mode: 'bearer', token: 'secret' })).toBe(true);
-    });
-});
 
 describe('getAuthStatusMessage', () => {
     it('returns disabled when auth is undefined', () => {
@@ -77,6 +67,22 @@ describe('validateInboundAuth', () => {
             const request = createRequest({ Authorization: 'secret-token' });
             expect(validateInboundAuth(request, bearerAuth)).toBe(false);
         });
+
+        it('rejects a Bearer prefix with an empty token', () => {
+            const request = createRequest({ Authorization: 'Bearer ' });
+            expect(validateInboundAuth(request, bearerAuth)).toBe(false);
+        });
+
+        it('accepts any whitespace between scheme and token', () => {
+            const request = createRequest({ Authorization: 'Bearer \t secret-token' });
+            expect(validateInboundAuth(request, bearerAuth)).toBe(true);
+        });
+
+        it('rejects a Basic header', () => {
+            const encoded = Buffer.from('user:secret-token').toString('base64');
+            const request = createRequest({ Authorization: `Basic ${encoded}` });
+            expect(validateInboundAuth(request, bearerAuth)).toBe(false);
+        });
     });
 
     describe('basic', () => {
@@ -100,6 +106,37 @@ describe('validateInboundAuth', () => {
 
         it('rejects missing Authorization header', () => {
             const request = createRequest({});
+            expect(validateInboundAuth(request, basicAuth)).toBe(false);
+        });
+
+        it('accepts a case-insensitive Basic prefix', () => {
+            const encoded = Buffer.from('user:pass').toString('base64');
+            const request = createRequest({ Authorization: `basic ${encoded}` });
+            expect(validateInboundAuth(request, basicAuth)).toBe(true);
+        });
+
+        it('rejects wrong username with the correct password', () => {
+            const encoded = Buffer.from('usex:pass').toString('base64');
+            const request = createRequest({ Authorization: `Basic ${encoded}` });
+            expect(validateInboundAuth(request, basicAuth)).toBe(false);
+        });
+
+        it('splits on the first colon so passwords may contain colons', () => {
+            const encoded = Buffer.from('user:pa:ss').toString('base64');
+            const request = createRequest({ Authorization: `Basic ${encoded}` });
+            expect(validateInboundAuth(request, { mode: 'basic', username: 'user', password: 'pa:ss' })).toBe(true);
+        });
+
+        it('rejects credentials without a colon', () => {
+            // Without the colon guard, 'userpass' would split into 'userpas' and 'userpass'.
+            const encoded = Buffer.from('userpass').toString('base64');
+            const request = createRequest({ Authorization: `Basic ${encoded}` });
+            const auth: SensorAuthConfig = { mode: 'basic', username: 'userpas', password: 'userpass' };
+            expect(validateInboundAuth(request, auth)).toBe(false);
+        });
+
+        it('rejects a Bearer header', () => {
+            const request = createRequest({ Authorization: 'Bearer user:pass' });
             expect(validateInboundAuth(request, basicAuth)).toBe(false);
         });
     });

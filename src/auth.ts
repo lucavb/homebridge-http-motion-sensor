@@ -9,65 +9,37 @@ function secureCompare(expected: string, actual: string): boolean {
     return timingSafeEqual(expectedDigest, actualDigest);
 }
 
-function getAuthorizationHeader(request: IncomingMessage): string | undefined {
-    const value = request.headers.authorization;
+const AUTHORIZATION_SCHEMES = {
+    bearer: /^bearer\s+(.*)$/is,
+    basic: /^basic\s+(.*)$/is,
+} as const satisfies Partial<Record<SensorAuthConfig['mode'], RegExp>>;
 
-    if (value === undefined) {
-        return undefined;
-    }
-
-    if (Array.isArray(value)) {
-        return value[0];
-    }
-
-    return value;
+function getAuthorizationCredentials(
+    request: IncomingMessage,
+    scheme: keyof typeof AUTHORIZATION_SCHEMES,
+): string | undefined {
+    return AUTHORIZATION_SCHEMES[scheme].exec(request.headers.authorization ?? '')?.[1];
 }
 
 function validateBearerAuth(request: IncomingMessage, token: string): boolean {
-    const authorization = getAuthorizationHeader(request);
-    if (!authorization) {
-        return false;
-    }
-
-    const bearerPrefix = /^bearer\s+/i;
-    if (!bearerPrefix.test(authorization)) {
-        return false;
-    }
-
-    const providedToken = authorization.replace(bearerPrefix, '');
-    return secureCompare(token, providedToken);
+    const providedToken = getAuthorizationCredentials(request, 'bearer');
+    return providedToken !== undefined && secureCompare(token, providedToken);
 }
 
 function validateBasicAuth(request: IncomingMessage, username: string, password: string): boolean {
-    const authorization = getAuthorizationHeader(request);
-    if (!authorization) {
+    const encoded = getAuthorizationCredentials(request, 'basic');
+    if (encoded === undefined) {
         return false;
     }
 
-    const basicPrefix = /^basic\s+/i;
-    if (!basicPrefix.test(authorization)) {
-        return false;
-    }
-
-    const encoded = authorization.replace(basicPrefix, '');
-    let decoded: string;
-
-    try {
-        decoded = Buffer.from(encoded, 'base64').toString('utf8');
-    } catch {
-        return false;
-    }
-
+    const decoded = Buffer.from(encoded, 'base64').toString('utf8');
     const separatorIndex = decoded.indexOf(':');
     if (separatorIndex === -1) {
         return false;
     }
 
-    const providedUsername = decoded.slice(0, separatorIndex);
-    const providedPassword = decoded.slice(separatorIndex + 1);
-
-    const usernameMatch = secureCompare(username, providedUsername);
-    const passwordMatch = secureCompare(password, providedPassword);
+    const usernameMatch = secureCompare(username, decoded.slice(0, separatorIndex));
+    const passwordMatch = secureCompare(password, decoded.slice(separatorIndex + 1));
     return usernameMatch && passwordMatch;
 }
 
@@ -84,10 +56,6 @@ function validateHeaderAuth(request: IncomingMessage, headerName: string, header
     }
 
     return false;
-}
-
-export function isAuthEnabled(auth: SensorAuthConfig | undefined): auth is SensorAuthConfig {
-    return auth !== undefined;
 }
 
 export function getAuthStatusMessage(auth: SensorAuthConfig | undefined): string {

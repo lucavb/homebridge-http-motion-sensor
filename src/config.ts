@@ -6,6 +6,7 @@ import { PLUGIN_NAME } from './constants.ts';
 export const DEFAULT_RESET_TIMEOUT_SECONDS = 11;
 /** Disabled by default (0). Set startup_grace_seconds per sensor (e.g. 30) to opt in to the post-restart grace window. */
 export const DEFAULT_STARTUP_GRACE_SECONDS = 0;
+export const DEFAULT_BIND_IP = '0.0.0.0';
 
 /** @deprecated Use getMotionResetMs(sensor) instead */
 export const MOTION_RESET_MS = DEFAULT_RESET_TIMEOUT_SECONDS * 1000;
@@ -65,7 +66,7 @@ const sensorConfigSchema = z.object({
     port: z.coerce.number().int().min(1024, 'Port must be at least 1024').max(65535, 'Port must be at most 65535'),
     model: z.string().optional(),
     serial: z.string().optional(),
-    bind_ip: z.union([z.ipv4(), z.ipv6()]).optional().or(z.literal('0.0.0.0')),
+    bind_ip: z.union([z.ipv4(), z.ipv6()]).optional(),
     reset_timeout: z.coerce.number().int().min(1).max(3600).optional(),
     trigger_path: z
         .string()
@@ -106,25 +107,33 @@ export function getStartupGraceMs(sensor: HomebridgeHttpMotionSensorConfig): num
     return (sensor.startup_grace_seconds ?? DEFAULT_STARTUP_GRACE_SECONDS) * 1000;
 }
 
+/** Fields that can change without restarting the sensor's HTTP server; every other field forces a restart. */
+type SensorMetadata = Pick<HomebridgeHttpMotionSensorConfig, 'name' | 'model' | 'serial'>;
+type SensorRuntimeKey = Exclude<keyof HomebridgeHttpMotionSensorConfig, keyof SensorMetadata>;
+
+function runtimeFingerprint(sensor: HomebridgeHttpMotionSensorConfig): string {
+    const runtime = {
+        port: sensor.port,
+        bind_ip: sensor.bind_ip ?? DEFAULT_BIND_IP,
+        reset_timeout: sensor.reset_timeout ?? DEFAULT_RESET_TIMEOUT_SECONDS,
+        trigger_path: sensor.trigger_path ?? null,
+        startup_grace_seconds: sensor.startup_grace_seconds ?? DEFAULT_STARTUP_GRACE_SECONDS,
+        auth: sensor.auth ?? null,
+        repeater: sensor.repeater ?? [],
+    } satisfies Record<SensorRuntimeKey, unknown>;
+    return JSON.stringify(runtime);
+}
+
 export function sensorRuntimeConfigEqual(
     a: HomebridgeHttpMotionSensorConfig,
     b: HomebridgeHttpMotionSensorConfig,
 ): boolean {
-    return (
-        a.port === b.port &&
-        (a.bind_ip ?? '0.0.0.0') === (b.bind_ip ?? '0.0.0.0') &&
-        (a.reset_timeout ?? DEFAULT_RESET_TIMEOUT_SECONDS) === (b.reset_timeout ?? DEFAULT_RESET_TIMEOUT_SECONDS) &&
-        a.trigger_path === b.trigger_path &&
-        (a.startup_grace_seconds ?? DEFAULT_STARTUP_GRACE_SECONDS) ===
-            (b.startup_grace_seconds ?? DEFAULT_STARTUP_GRACE_SECONDS) &&
-        JSON.stringify(a.auth ?? null) === JSON.stringify(b.auth ?? null) &&
-        JSON.stringify(a.repeater ?? []) === JSON.stringify(b.repeater ?? [])
-    );
+    return runtimeFingerprint(a) === runtimeFingerprint(b);
 }
 
 export class PlatformOptions {
     readonly name: string;
-    readonly sensors: HomebridgeHttpMotionSensorConfig[];
+    readonly sensors: readonly HomebridgeHttpMotionSensorConfig[];
 
     constructor(config: PlatformConfig) {
         const result = platformConfigSchema.safeParse(config);

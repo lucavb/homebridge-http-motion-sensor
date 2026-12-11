@@ -1,8 +1,9 @@
 import type { API, Logging, PlatformAccessory, Service } from 'homebridge';
 import { createServer, get, type IncomingMessage, type RequestOptions, type Server, type ServerResponse } from 'http';
 
-import { getAuthStatusMessage, isAuthEnabled, validateInboundAuth } from './auth.ts';
+import { getAuthStatusMessage, validateInboundAuth } from './auth.ts';
 import {
+    DEFAULT_BIND_IP,
     type HomebridgeHttpMotionSensorConfig,
     type HomebridgeHttpMotionSensorRepeaterEntry,
     type SensorAccessoryContext,
@@ -70,7 +71,7 @@ export class HttpMotionSensorAccessory {
         private readonly api: API,
     ) {
         this.config = config;
-        this.bindIP = this.config.bind_ip ?? '0.0.0.0';
+        this.bindIP = this.config.bind_ip ?? DEFAULT_BIND_IP;
         this.platformAccessory.context.sensor = this.config;
 
         this.setupServices();
@@ -140,7 +141,7 @@ export class HttpMotionSensorAccessory {
     }
 
     private handleHttpRequest(request: IncomingMessage, response: ServerResponse): void {
-        if (isAuthEnabled(this.config.auth) && !validateInboundAuth(request, this.config.auth)) {
+        if (this.config.auth && !validateInboundAuth(request, this.config.auth)) {
             this.log.warn(
                 `Rejected unauthenticated request to '${this.config.name}' from ${request.socket.remoteAddress ?? 'unknown'}`,
             );
@@ -173,17 +174,15 @@ export class HttpMotionSensorAccessory {
     }
 
     private httpHandler(request: IncomingMessage): void {
-        if (this.config.repeater && Array.isArray(this.config.repeater)) {
-            for (const repeater of this.config.repeater) {
-                const options = buildRepeaterRequestOptions(repeater);
-                const url = `http://${repeater.host}:${repeater.port}${repeater.path}`;
+        for (const repeater of this.config.repeater ?? []) {
+            const options = buildRepeaterRequestOptions(repeater);
+            const url = `http://${repeater.host}:${repeater.port}${repeater.path}`;
 
-                get(options, () => {
-                    this.log.debug(`Repeater request to ${url} successful`);
-                }).on('error', (error) => {
-                    this.log.warn(`Repeater request to ${url} failed: ${error.message}`);
-                });
-            }
+            get(options, () => {
+                this.log.debug(`Repeater request to ${url} successful`);
+            }).on('error', (error) => {
+                this.log.warn(`Repeater request to ${url} failed: ${error.message}`);
+            });
         }
 
         this.setMotionDetected(true, request);

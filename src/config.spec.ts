@@ -362,6 +362,23 @@ describe('sensorRuntimeConfigEqual', () => {
         expect(sensorRuntimeConfigEqual({ ...base, startup_grace_seconds: 10 }, base)).toBe(false);
     });
 
+    it('treats unset bind_ip and explicit 0.0.0.0 as equal', () => {
+        expect(sensorRuntimeConfigEqual(base, { name: base.name, port: base.port })).toBe(true);
+    });
+
+    it('treats unset reset_timeout and the default as equal', () => {
+        expect(sensorRuntimeConfigEqual(base, { ...base, reset_timeout: DEFAULT_RESET_TIMEOUT_SECONDS })).toBe(true);
+    });
+
+    it('ignores model and serial changes', () => {
+        expect(sensorRuntimeConfigEqual(base, { ...base, model: 'X', serial: 'Y' })).toBe(true);
+    });
+
+    it('detects repeater changes', () => {
+        const repeater = [{ host: 'example.local', port: 80, path: '/motion' }];
+        expect(sensorRuntimeConfigEqual(base, { ...base, repeater })).toBe(false);
+    });
+
     it('treats unset startup_grace_seconds and explicit 0 as equal', () => {
         expect(sensorRuntimeConfigEqual(base, { ...base, startup_grace_seconds: 0 })).toBe(true);
     });
