@@ -1,0 +1,12 @@
+{
+    "skills": {
+        "typescript-advanced-types": {
+            "commit": "31c8c6b062bfdd68486c5af0792d050ea0157213",
+            "computedHash": "34c5b3863fde1fc85981ac583ecaf0140471b374d0b7002ac5bc0bea2cf38b24",
+            "skillPath": "plugins/javascript-typescript/skills/typescript-advanced-types/SKILL.md",
+            "source": "wshobson/agents",
+            "sourceType": "github"
+        }
+    },
+    "version": 2
+}
