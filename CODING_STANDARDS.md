@@ -10,6 +10,12 @@ The bar is TypeScript that Anders Hejlsberg would be proud of: the domain is mod
 compiler proves it correct, and the code still reads as plain JavaScript. A type that needs a comment to
 explain how it works is too clever. Simplify it.
 
+For type-system technique (generics, conditional, mapped and template-literal types, utility types, type
+tests), use the [`typescript-advanced-types`](.agents/skills/typescript-advanced-types/SKILL.md) skill.
+This file and ESLint win where they differ. The skill's examples use `any` and `!`, which are banned here,
+and its advice to document complex types with JSDoc yields to the rule above: simplify the type instead.
+The rules below are what this project adds on top.
+
 - **Unknown until proven.** Data from outside the process (requests, `PlatformConfig`, `JSON.parse`,
   `catch`) is `unknown` until a Zod schema or a narrowing check proves its shape.
 - **Types tell the truth.** ESLint bans `as` and `!` in production code. When the compiler objects, fix
