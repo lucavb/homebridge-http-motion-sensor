@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as Http from 'http';
+import { setImmediate } from 'timers';
 import { type API, type Logging, type PlatformAccessory } from 'homebridge';
 
 import {
@@ -219,14 +220,17 @@ describe('HttpMotionSensorAccessory HTTP ingress hardening', () => {
 
     const accessoriesToClose: HttpMotionSensorAccessory[] = [];
 
-    async function createAccessory(configOverrides: Record<string, unknown>): Promise<{
+    async function createAccessory(
+        configOverrides: Record<string, unknown>,
+        sharedLog?: Logging,
+    ): Promise<{
         accessory: HttpMotionSensorAccessory;
         port: number;
         log: Logging;
         motionUpdateValue: ReturnType<typeof vi.fn>;
     }> {
         const port = BASE_PORT + ++usedPorts;
-        const log = createMockLog();
+        const log = sharedLog ?? createMockLog();
         const { platformAccessory, motionUpdateValue } = createMockPlatformAccessory();
         const accessory = new HttpMotionSensorAccessory(
             log,
@@ -497,6 +501,102 @@ describe('HttpMotionSensorAccessory HTTP ingress hardening', () => {
 
         expect(response.writeHead).toHaveBeenCalledWith(200, { 'Content-Type': 'text/plain' });
         expect(motionUpdateValue).toHaveBeenCalledWith(true);
+    });
+
+    it('does not log arbitrary repeater error messages that may contain secrets', async () => {
+        vi.mocked(repeaterGet).mockImplementationOnce(
+            () =>
+                ({
+                    on: (_event: string, handler: (error: Error) => void) => {
+                        handler(new Error('request failed for http://host/path?token=injected-error-secret'));
+                    },
+                }) as unknown as ReturnType<typeof repeaterGet>,
+        );
+        const { accessory, log } = await withAccessory({ repeater: [repeaterEndpoint] });
+
+        handleRequest(accessory, { method: 'GET', url: '/motion', remoteAddress: '127.0.0.1' });
+
+        expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('Repeater request'));
+        expect(vi.mocked(log.warn).mock.calls.flat().join(' ')).not.toContain('injected-error-secret');
+    });
+
+    it('attributes interleaved repeater failures to sensors sharing a logger without logging secrets', async () => {
+        const handlers: ((error: Error) => void)[] = [];
+        vi.mocked(repeaterGet).mockImplementation(
+            () =>
+                ({
+                    on: (_event: string, handler: (error: Error) => void) => {
+                        handlers.push(handler);
+                    },
+                }) as unknown as ReturnType<typeof repeaterGet>,
+        );
+        const log = createMockLog();
+        const endpoint = {
+            host: 'private-host-secret',
+            port: 22322,
+            path: '/path-secret?token=query-secret',
+            auth: 'auth-secret',
+        };
+        const first = await createAccessory({ name: 'name-secret', repeater: [endpoint] }, log);
+        const second = await createAccessory({ name: 'other-secret', repeater: [endpoint] }, log);
+        expect(first.port).not.toBe(second.port);
+        try {
+            handleRequest(first.accessory, { method: 'GET', url: '/motion', remoteAddress: '127.0.0.1' });
+            handleRequest(second.accessory, { method: 'GET', url: '/motion', remoteAddress: '127.0.0.1' });
+            expect(handlers).toHaveLength(2);
+            const [firstHandler, secondHandler] = handlers;
+            if (!firstHandler || !secondHandler) {
+                throw new Error('Expected both repeater error handlers');
+            }
+            await new Promise<void>((resolve) =>
+                setImmediate(() => {
+                    secondHandler(Object.assign(new Error('error-message-secret'), { code: 'error-code-secret' }));
+                    firstHandler(new Error('another-error-secret'));
+                    resolve();
+                }),
+            );
+            expect(vi.mocked(log.warn).mock.calls.map(([message]) => message)).toEqual([
+                `Repeater request #1 for sensor port ${second.port} failed (transport failure)`,
+                `Repeater request #1 for sensor port ${first.port} failed (transport failure)`,
+            ]);
+            const warnings = vi.mocked(log.warn).mock.calls.flat().join(' ');
+            for (const secret of [
+                'name-secret',
+                'other-secret',
+                'private-host-secret',
+                'path-secret',
+                'query-secret',
+                'auth-secret',
+                'error-message-secret',
+                'error-code-secret',
+                'another-error-secret',
+            ]) {
+                expect(warnings).not.toContain(secret);
+            }
+        } finally {
+            vi.mocked(repeaterGet).mockImplementation(
+                () => ({ on: vi.fn() }) as unknown as ReturnType<typeof repeaterGet>,
+            );
+        }
+    });
+
+    it('handles synchronous repeater errors without exposing their messages', async () => {
+        vi.mocked(repeaterGet).mockImplementationOnce(() => {
+            throw Object.assign(new Error('invalid request http://host/path?token=sync-error-secret'), {
+                code: 'sync-code-secret',
+            });
+        });
+        const { accessory, port, log, motionUpdateValue } = await withAccessory({ repeater: [repeaterEndpoint] });
+
+        const response = handleRequest(accessory, { method: 'GET', url: '/motion', remoteAddress: '127.0.0.1' });
+
+        expect(response.writeHead).toHaveBeenCalledWith(200, { 'Content-Type': 'text/plain' });
+        expect(motionUpdateValue).toHaveBeenCalledWith(true);
+        expect(log.warn).toHaveBeenCalledWith(
+            `Repeater request #1 for sensor port ${port} failed (request construction failure)`,
+        );
+        expect(vi.mocked(log.warn).mock.calls.flat().join(' ')).not.toContain('sync-error-secret');
+        expect(vi.mocked(log.warn).mock.calls.flat().join(' ')).not.toContain('sync-code-secret');
     });
 
     it('keeps the query string out of the motion-detected log', async () => {

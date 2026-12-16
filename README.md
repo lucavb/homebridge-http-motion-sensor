@@ -243,6 +243,8 @@ This plugin now uses the **platform plugin** architecture for better flexibility
 | path | Required. URL path to request (e.g., "/api/trigger")                                                                                                                                                               |
 | auth | Optional. **Outbound** Authorization header value for repeater requests (e.g., `"Bearer token123"` or `"Basic dXNlcjpwYXNz"`). This is separate from `sensors[].auth`, which protects **inbound** trigger requests |
 
+Repeater logs identify the sensor by its configured listening port and the repeater's one-based index; they omit the destination and error details. Failures distinguish request construction from transport failures. Use different sensor ports as recommended above: sensors bound to different addresses can share a port, in which case their repeater logs cannot distinguish them. A successful log means an HTTP response was received, not necessarily a successful HTTP status.
+
 ## Securing your sensors
 
 By default, any device on your network can trigger a sensor by sending an HTTP request to its port. Optional per-sensor `auth` protects the inbound HTTP endpoint.
