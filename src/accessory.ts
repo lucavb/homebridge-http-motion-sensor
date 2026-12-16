@@ -173,15 +173,23 @@ export class HttpMotionSensorAccessory {
     }
 
     private httpHandler(request: IncomingMessage): void {
-        for (const repeater of this.config.repeater ?? []) {
+        for (const [index, repeater] of (this.config.repeater ?? []).entries()) {
             const options = buildRepeaterRequestOptions(repeater);
-            const url = `http://${repeater.host}:${repeater.port}${repeater.path}`;
 
-            get(options, () => {
-                this.log.debug(`Repeater request to ${url} successful`);
-            }).on('error', (error) => {
-                this.log.warn(`Repeater request to ${url} failed: ${error.message}`);
-            });
+            // Configured URLs and error messages can contain credentials.
+            try {
+                get(options, () => {
+                    this.log.debug(`Repeater request #${index + 1} for sensor port ${this.config.port} successful`);
+                }).on('error', () => {
+                    this.log.warn(
+                        `Repeater request #${index + 1} for sensor port ${this.config.port} failed (transport failure)`,
+                    );
+                });
+            } catch {
+                this.log.warn(
+                    `Repeater request #${index + 1} for sensor port ${this.config.port} failed (request construction failure)`,
+                );
+            }
         }
 
         this.setMotionDetected(true, request);
