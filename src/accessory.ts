@@ -48,7 +48,7 @@ export function matchesTriggerPath(triggerPath: string | undefined, url: string 
 
 /** Query strings are omitted because senders may embed tokens in them. */
 export function describeRequest(request: IncomingMessage): string {
-    const target = parsePathname(request.url) ?? request.url ?? '/';
+    const target = parsePathname(request.url) ?? '[invalid request target]';
     return `${request.socket.remoteAddress ?? 'unknown'} ${request.method ?? 'GET'} ${target}`;
 }
 

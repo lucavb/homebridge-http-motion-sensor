@@ -24,7 +24,7 @@ vi.mock('http', async (importOriginal) => {
     };
 });
 
-import { get as repeaterGet, type IncomingMessage } from 'http';
+import { get as repeaterGet, request as httpRequest, type IncomingMessage, type Server } from 'http';
 
 describe('buildRepeaterRequestOptions', () => {
     it('builds a GET request without auth', () => {
@@ -135,8 +135,23 @@ describe('describeRequest', () => {
         expect(describeRequest(request('/motion?token=secret'))).toBe('10.0.0.1 GET /motion');
     });
 
-    it('falls back to the raw target when URL parsing fails', () => {
-        expect(describeRequest(request('http://x:99999/motion'))).toBe('10.0.0.1 GET http://x:99999/motion');
+    it('omits valid absolute URL credentials, query, and fragment', () => {
+        expect(describeRequest(request('http://user:password@example.com/motion?token=secret#fragment'))).toBe(
+            '10.0.0.1 GET /motion',
+        );
+        expect(describeRequest(request(undefined))).toBe('10.0.0.1 GET /');
+    });
+
+    it.each(['/motion?token=%ZZsecret', '/motion?token=secret%'])('omits malformed query values: %s', (target) => {
+        expect(describeRequest(request(target))).toBe('10.0.0.1 GET /motion');
+    });
+
+    it.each([
+        'http://user:password@x:99999/motion?token=secret',
+        'http://user:password@%zz/motion?token=secret',
+        'http://user:password@x:99999/secret',
+    ])('does not log any part of an unparseable target: %s', (target) => {
+        expect(describeRequest(request(target))).toBe('10.0.0.1 GET [invalid request target]');
     });
 });
 
@@ -315,6 +330,81 @@ describe('HttpMotionSensorAccessory HTTP ingress hardening', () => {
     afterEach(async () => {
         for (const accessory of accessoriesToClose.splice(0)) {
             await accessory.shutdown();
+        }
+    });
+
+    it.each([
+        {
+            name: 'unauthenticated',
+            config: { auth: { mode: 'bearer', token: 'auth-secret' } },
+            auth: 'wrong-secret',
+            status: 401,
+            message: 'Rejected unauthenticated request',
+        },
+        {
+            name: 'startup grace',
+            config: { auth: { mode: 'bearer', token: 'auth-secret' }, startup_grace_seconds: 30 },
+            auth: 'auth-secret',
+            status: 503,
+            message: 'Ignored request during startup grace period',
+        },
+        {
+            name: 'nonmatching trigger',
+            config: { auth: { mode: 'bearer', token: 'auth-secret' }, trigger_path: '/motion' },
+            auth: 'auth-secret',
+            status: 404,
+            message: 'Ignored request to non-matching path',
+        },
+        {
+            name: 'motion with no trigger',
+            config: {},
+            auth: 'unused-secret',
+            status: 200,
+            message: 'Motion detected via HTTP request',
+        },
+    ] as const)('redacts malformed targets in real HTTP logs: $name', async ({ config, auth, status, message }) => {
+        const log = createMockLog();
+        const { platformAccessory, motionUpdateValue } = createMockPlatformAccessory();
+        const accessory = new HttpMotionSensorAccessory(
+            log,
+            { name: 'Hallway', port: 0, bind_ip: '127.0.0.1', auth: undefined, ...config },
+            platformAccessory,
+            createMockApi(),
+        );
+        accessoriesToClose.push(accessory);
+        await waitForServerReady(accessory, log);
+        const address = (accessory as unknown as { server: Server }).server.address();
+        if (!address || typeof address === 'string') {
+            throw new Error('Expected a TCP server address');
+        }
+
+        const target = 'http://url-user:url-password@localhost:99999/motion?token=query-secret';
+        const actualStatus = await new Promise<number | undefined>((resolve, reject) => {
+            const req = httpRequest(
+                { host: '127.0.0.1', port: address.port, path: target, headers: { authorization: `Bearer ${auth}` } },
+                (res) => {
+                    res.resume();
+                    res.on('end', () => resolve(res.statusCode));
+                },
+            );
+            req.on('error', reject);
+            req.end();
+        });
+        expect(actualStatus).toBe(status);
+        expect(motionUpdateValue).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+        const calls = [log.info, log.warn, log.debug, log.error].flatMap((fn) => vi.mocked(fn).mock.calls);
+        const logs = JSON.stringify(calls);
+        expect(logs).toContain(message);
+        expect(logs).toContain(status === 401 ? 'Rejected unauthenticated request' : '[invalid request target]');
+        for (const secret of [
+            'url-user',
+            'url-password',
+            'query-secret',
+            'auth-secret',
+            'wrong-secret',
+            'unused-secret',
+        ]) {
+            expect(logs).not.toContain(secret);
         }
     });
 
